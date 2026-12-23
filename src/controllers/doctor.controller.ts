@@ -1,10 +1,12 @@
 import type { Request, Response } from 'express';
 import mongoose, { type PipelineStage } from 'mongoose';
+import { ACTIVE_SLOT_STATUSES, Appointment } from '../models/Appointment';
 import { Doctor } from '../models/Doctor';
 import { Patient } from '../models/Patient';
 import type {
   CreateDoctorBody,
   DeleteDoctorQuery,
+  DoctorSlotsQuery,
   ListDoctorsQuery,
   UpdateDoctorBody,
 } from '../schemas/doctor.schema';
@@ -13,6 +15,7 @@ import { AppError } from '../utils/AppError';
 import { sendSuccess } from '../utils/apiResponse';
 import { asyncHandler } from '../utils/asyncHandler';
 import { buildDateRangeFilter, escapeRegex } from '../utils/queryHelpers';
+import { generateDoctorSlotsForDate } from '../utils/slots';
 
 export const listDoctors = asyncHandler(async (req: Request, res: Response) => {
   const {
@@ -21,6 +24,7 @@ export const listDoctors = asyncHandler(async (req: Request, res: Response) => {
     search,
     specialization,
     hospital,
+    availableOnly,
     startDate,
     endDate,
     sortBy,
@@ -45,6 +49,10 @@ export const listDoctors = asyncHandler(async (req: Request, res: Response) => {
 
   if (hospital) {
     match.hospital = hospital;
+  }
+
+  if (availableOnly === 'true') {
+    match.isAvailable = true;
   }
 
   const dateFilter = buildDateRangeFilter(startDate, endDate);
@@ -133,16 +141,23 @@ export const createDoctor = asyncHandler(async (req: Request, res: Response) => 
 export const getDoctorById = asyncHandler(async (req: Request, res: Response) => {
   const id = String(req.params.id);
 
-  const [doctor, patients] = await Promise.all([
-    Doctor.findById(id).lean(),
-    Patient.find({ doctorId: new mongoose.Types.ObjectId(id) })
-      .sort({ createdAt: -1 })
-      .lean(),
-  ]);
-
+  const doctor = await Doctor.findById(id).lean();
   if (!doctor) {
     throw new AppError('Doctor not found', 404);
   }
+
+  const canViewClinicalPatients =
+    req.user?.role === 'admin' ||
+    (req.user?.role === 'doctor' && req.user.doctorProfileId === id);
+
+  const [patients, totalPatientCount] = await Promise.all([
+    canViewClinicalPatients
+      ? Patient.find({ doctorId: new mongoose.Types.ObjectId(id) })
+          .sort({ createdAt: -1 })
+          .lean()
+      : Promise.resolve([]),
+    Patient.countDocuments({ doctorId: new mongoose.Types.ObjectId(id) }),
+  ]);
 
   const activeCount = patients.filter((p) => p.status === 'Active').length;
   const followUpCount = patients.filter((p) => p.status === 'Follow-up').length;
@@ -153,10 +168,10 @@ export const getDoctorById = asyncHandler(async (req: Request, res: Response) =>
     data: {
       doctor: {
         ...doctor,
-        patientCount: patients.length,
+        patientCount: totalPatientCount,
       },
       stats: {
-        totalPatients: patients.length,
+        totalPatients: totalPatientCount,
         activeCount,
         followUpCount,
         recoveredCount,
@@ -166,8 +181,64 @@ export const getDoctorById = asyncHandler(async (req: Request, res: Response) =>
   });
 });
 
+export const getDoctorAvailableSlots = asyncHandler(
+  async (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const { date } = req.query as unknown as DoctorSlotsQuery;
+
+    const doctor = await Doctor.findById(id)
+      .select('_id name isAvailable availability consultationFee currency')
+      .lean();
+
+    if (!doctor) {
+      throw new AppError('Doctor not found', 404);
+    }
+
+    if (!doctor.isAvailable) {
+      return sendSuccess(res, {
+        message: 'Doctor is currently unavailable for new bookings',
+        data: {
+          doctorId: id,
+          date,
+          isAvailable: false,
+          consultationFee: doctor.consultationFee ?? 1200,
+          currency: doctor.currency ?? 'BDT',
+          slots: [],
+        },
+      });
+    }
+
+    const existingAppointments = await Appointment.find({
+      doctorId: id,
+      appointmentDate: date,
+      status: { $in: ACTIVE_SLOT_STATUSES },
+    })
+      .select('timeSlot')
+      .lean();
+
+    const bookedSet = new Set(existingAppointments.map((a) => a.timeSlot));
+    const slots = generateDoctorSlotsForDate(
+      doctor.availability ?? [],
+      date,
+      bookedSet
+    );
+
+    return sendSuccess(res, {
+      message: 'Doctor slots retrieved successfully',
+      data: {
+        doctorId: id,
+        date,
+        isAvailable: true,
+        consultationFee: doctor.consultationFee ?? 1200,
+        currency: doctor.currency ?? 'BDT',
+        slots,
+      },
+    });
+  }
+);
+
 export const updateDoctor = asyncHandler(async (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = String(req.params.id);
   const payload = req.body as UpdateDoctorBody;
 
   const doctor = await Doctor.findByIdAndUpdate(id, payload, {
@@ -250,7 +321,7 @@ export const deleteDoctor = asyncHandler(async (req: Request, res: Response) => 
 
 export const addPatientToDoctor = asyncHandler(
   async (req: Request, res: Response) => {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const payload = req.body as CreateDoctorPatientBody;
 
     const doctorExists = await Doctor.exists({ _id: id });
@@ -275,7 +346,8 @@ export const addPatientToDoctor = asyncHandler(
 
 export const removePatientFromDoctor = asyncHandler(
   async (req: Request, res: Response) => {
-    const { id, patientId } = req.params;
+    const id = String(req.params.id);
+    const patientId = String(req.params.patientId);
 
     const patient = await Patient.findOneAndDelete({
       _id: patientId,
@@ -283,10 +355,7 @@ export const removePatientFromDoctor = asyncHandler(
     }).lean();
 
     if (!patient) {
-      throw new AppError(
-        'Patient not found for this doctor',
-        404
-      );
+      throw new AppError('Patient not found for this doctor', 404);
     }
 
     return sendSuccess(res, {
