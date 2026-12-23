@@ -1,13 +1,13 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
-import { User } from '../models/User';
+import { User, type UserGender, type UserRole } from '../models/User';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 
 export interface AuthJwtPayload {
   userId: string;
-  role: 'admin';
+  role: UserRole;
   iat?: number;
   exp?: number;
 }
@@ -19,7 +19,13 @@ declare global {
         id: string;
         name: string;
         email: string;
-        role: 'admin';
+        role: UserRole;
+        isBlocked: boolean;
+        authProvider: 'local' | 'google';
+        phone?: string;
+        age?: number;
+        gender?: UserGender;
+        doctorProfileId?: string | null;
       };
     }
   }
@@ -58,11 +64,20 @@ export const authenticate = asyncHandler(
     }
 
     const user = await User.findById(decoded.userId)
-      .select('_id name email role')
+      .select(
+        '_id name email role isBlocked authProvider phone age gender doctorProfileId'
+      )
       .lean();
 
     if (!user) {
       throw new AppError('Authenticated user no longer exists.', 401);
+    }
+
+    if (user.isBlocked) {
+      throw new AppError(
+        'Your account has been suspended. Contact a clinic administrator.',
+        403
+      );
     }
 
     req.user = {
@@ -70,8 +85,35 @@ export const authenticate = asyncHandler(
       name: user.name,
       email: user.email,
       role: user.role,
+      isBlocked: Boolean(user.isBlocked),
+      authProvider: user.authProvider ?? 'local',
+      phone: user.phone,
+      age: user.age,
+      gender: user.gender,
+      doctorProfileId: user.doctorProfileId
+        ? user.doctorProfileId.toString()
+        : null,
     };
 
     next();
   }
 );
+
+export function authorize(...allowedRoles: UserRole[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      next(new AppError('Authentication required.', 401));
+      return;
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      next(
+        new AppError(
+          'You do not have permission to perform this action.',
+          403
+        )
+      );
+      return;
+    }
+    next();
+  };
+}
