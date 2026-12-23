@@ -1,7 +1,10 @@
 import type { Request, Response } from 'express';
 import type { PipelineStage } from 'mongoose';
+import { Appointment } from '../models/Appointment';
 import { Doctor } from '../models/Doctor';
 import { Patient } from '../models/Patient';
+import { Payment } from '../models/Payment';
+import { User } from '../models/User';
 import type { AnalyticsQuery } from '../schemas/dashboard.schema';
 import { sendSuccess } from '../utils/apiResponse';
 import { asyncHandler } from '../utils/asyncHandler';
@@ -294,7 +297,62 @@ export const getDashboardAnalytics = asyncHandler(
       },
     ];
 
-    const [agg] = await Doctor.aggregate(pipeline);
+    const [[agg], appointmentAgg, paymentAgg, usersAgg] = await Promise.all([
+      Doctor.aggregate(pipeline),
+      Appointment.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalAppointments: { $sum: 1 },
+            pendingRequests: {
+              $sum: {
+                $cond: [
+                  { $in: ['$status', ['Pending', 'Payment Pending', 'Paid']] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            approvedAppointments: {
+              $sum: { $cond: [{ $eq: ['$status', 'Approved'] }, 1, 0] },
+            },
+            completedAppointments: {
+              $sum: { $cond: [{ $eq: ['$status', 'Completed'] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+      Payment.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalRevenue: {
+              $sum: { $cond: [{ $eq: ['$status', 'Paid'] }, '$amount', 0] },
+            },
+            paidTransactions: {
+              $sum: { $cond: [{ $eq: ['$status', 'Paid'] }, 1, 0] },
+            },
+            pendingTransactions: {
+              $sum: { $cond: [{ $eq: ['$status', 'Pending'] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+      User.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalUsers: { $sum: 1 },
+            registeredPatients: {
+              $sum: { $cond: [{ $eq: ['$role', 'patient'] }, 1, 0] },
+            },
+            registeredDoctors: {
+              $sum: { $cond: [{ $eq: ['$role', 'doctor'] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+    ]);
 
     const kpiRaw = agg?.kpis?.[0] ?? {
       totalDoctors: 0,
@@ -358,6 +416,22 @@ export const getDashboardAnalytics = asyncHandler(
 
     const statusDistribution = (agg?.statusDistribution ?? []) as StatusRow[];
     const recentActivity = agg?.recentActivity ?? [];
+    const appointmentSummary = appointmentAgg[0] ?? {
+      totalAppointments: 0,
+      pendingRequests: 0,
+      approvedAppointments: 0,
+      completedAppointments: 0,
+    };
+    const paymentSummary = paymentAgg[0] ?? {
+      totalRevenue: 0,
+      paidTransactions: 0,
+      pendingTransactions: 0,
+    };
+    const usersSummary = usersAgg[0] ?? {
+      totalUsers: 0,
+      registeredPatients: 0,
+      registeredDoctors: 0,
+    };
 
     return sendSuccess(res, {
       message: 'Dashboard analytics fetched successfully',
@@ -370,6 +444,11 @@ export const getDashboardAnalytics = asyncHandler(
           newAdmissions30d,
           prevAdmissions30d,
           admissionsTrendPercent,
+        },
+        platformStats: {
+          ...appointmentSummary,
+          ...paymentSummary,
+          ...usersSummary,
         },
         timeline,
         patientsPerDoctor,

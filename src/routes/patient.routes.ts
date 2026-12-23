@@ -5,7 +5,7 @@ import {
   listPatients,
   updatePatient,
 } from '../controllers/patient.controller';
-import { authenticate } from '../middlewares/auth';
+import { authenticate, authorize } from '../middlewares/auth';
 import { validate } from '../middlewares/validate';
 import {
   createPatientBodySchema,
@@ -16,7 +16,8 @@ import {
 
 const router = Router();
 
-router.use(authenticate);
+// Clinical patient roster is strictly restricted to Admin
+router.use(authenticate, authorize('admin'));
 
 router.get('/', validate({ query: listPatientsQuerySchema }), listPatients);
 router.post('/', validate({ body: createPatientBodySchema }), createPatient);

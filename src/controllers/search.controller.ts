@@ -20,6 +20,7 @@ export const globalSearch = asyncHandler(async (req: Request, res: Response) => 
   }
 
   const regex = new RegExp(escapeRegex(q), 'i');
+  const canSearchPatients = req.user?.role === 'admin';
 
   const [doctors, patients] = await Promise.all([
     Doctor.find({
@@ -30,17 +31,19 @@ export const globalSearch = asyncHandler(async (req: Request, res: Response) => 
         { email: regex },
       ],
     })
-      .select('_id name specialization hospital')
+      .select('_id name specialization hospital consultationFee')
       .sort({ createdAt: -1 })
       .limit(5)
       .lean(),
-    Patient.find({
-      $or: [{ name: regex }, { condition: regex }, { phone: regex }],
-    })
-      .select('_id name age gender phone email condition status notes doctorId')
-      .sort({ createdAt: -1 })
-      .limit(5)
-      .lean(),
+    canSearchPatients
+      ? Patient.find({
+          $or: [{ name: regex }, { condition: regex }, { phone: regex }],
+        })
+          .select('_id name age gender phone email condition status notes doctorId')
+          .sort({ createdAt: -1 })
+          .limit(5)
+          .lean()
+      : Promise.resolve([]),
   ]);
 
   return sendSuccess(res, {
