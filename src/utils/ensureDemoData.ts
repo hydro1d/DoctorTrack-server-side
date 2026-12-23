@@ -30,16 +30,19 @@ export async function ensureDemoData(): Promise<void> {
     { $set: { isAvailable: true } }
   );
 
-  const adminExists = await User.exists({ email: 'admin@doctortrack.com' });
-  if (!adminExists) {
+  const adminUser = await User.findOne({ email: 'admin@doctortrack.com' });
+  if (!adminUser) {
     await User.create({
-      name: 'Dr. Elena Vance',
+      name: 'Admin',
       email: 'admin@doctortrack.com',
       password: 'Admin@123',
       role: 'admin',
       authProvider: 'local',
       phone: '+880 1711-000001',
     });
+  } else if (adminUser.name === 'Dr. Elena Vance') {
+    adminUser.name = 'Admin';
+    await adminUser.save();
   }
 
   let demoDoctorUser = await User.findOne({ email: 'doctor@doctortrack.com' });

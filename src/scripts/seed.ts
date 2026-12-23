@@ -250,7 +250,7 @@ async function seed() {
 
   console.log('Creating demo Admin, Doctor, and Patient user accounts...');
   await User.create({
-    name: 'Dr. Elena Vance',
+    name: 'Admin',
     email: 'admin@doctortrack.com',
     password: 'Admin@123',
     role: 'admin',
