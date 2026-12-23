@@ -4,7 +4,10 @@ import {
   Appointment,
   type AppointmentStatus,
 } from '../models/Appointment';
-import { Doctor } from '../models/Doctor';
+import {
+  DEFAULT_DOCTOR_AVAILABILITY,
+  Doctor,
+} from '../models/Doctor';
 import { Payment } from '../models/Payment';
 import { User } from '../models/User';
 import type {
@@ -42,7 +45,7 @@ export const createAppointment = asyncHandler(
       throw new AppError('Selected doctor not found.', 404);
     }
 
-    if (!doctor.isAvailable) {
+    if (doctor.isAvailable === false) {
       throw new AppError(
         'This physician is currently not accepting new appointments.',
         400
@@ -62,8 +65,12 @@ export const createAppointment = asyncHandler(
     }
 
     // Validate slot matches doctor's configured availability schedule
+    const schedule =
+      doctor.availability && doctor.availability.length > 0
+        ? doctor.availability
+        : DEFAULT_DOCTOR_AVAILABILITY;
     const validSlots = generateDoctorSlotsForDate(
-      doctor.availability ?? [],
+      schedule,
       appointmentDate,
       new Set<string>()
     );

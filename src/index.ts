@@ -1,11 +1,16 @@
 import { createApp } from './app';
 import { connectDB, disconnectDB } from './config/db';
 import { env } from './config/env';
+import { ensureDemoData } from './utils/ensureDemoData';
 
 async function bootstrap() {
   try {
     await connectDB();
     console.log('Connected to MongoDB');
+
+    if (process.env.DISABLE_DEMO_SEED !== 'true') {
+      await ensureDemoData();
+    }
 
     const app = createApp();
     const server = app.listen(env.PORT, () => {

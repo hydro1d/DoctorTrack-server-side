@@ -1,7 +1,10 @@
 import type { Request, Response } from 'express';
 import mongoose, { type PipelineStage } from 'mongoose';
 import { ACTIVE_SLOT_STATUSES, Appointment } from '../models/Appointment';
-import { Doctor } from '../models/Doctor';
+import {
+  DEFAULT_DOCTOR_AVAILABILITY,
+  Doctor,
+} from '../models/Doctor';
 import { Patient } from '../models/Patient';
 import type {
   CreateDoctorBody,
@@ -194,7 +197,7 @@ export const getDoctorAvailableSlots = asyncHandler(
       throw new AppError('Doctor not found', 404);
     }
 
-    if (!doctor.isAvailable) {
+    if (doctor.isAvailable === false) {
       return sendSuccess(res, {
         message: 'Doctor is currently unavailable for new bookings',
         data: {
@@ -217,11 +220,11 @@ export const getDoctorAvailableSlots = asyncHandler(
       .lean();
 
     const bookedSet = new Set(existingAppointments.map((a) => a.timeSlot));
-    const slots = generateDoctorSlotsForDate(
-      doctor.availability ?? [],
-      date,
-      bookedSet
-    );
+    const schedule =
+      doctor.availability && doctor.availability.length > 0
+        ? doctor.availability
+        : DEFAULT_DOCTOR_AVAILABILITY;
+    const slots = generateDoctorSlotsForDate(schedule, date, bookedSet);
 
     return sendSuccess(res, {
       message: 'Doctor slots retrieved successfully',
