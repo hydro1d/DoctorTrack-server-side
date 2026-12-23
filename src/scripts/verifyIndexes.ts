@@ -124,7 +124,7 @@ async function run() {
   }
 
   const rows = await Promise.all(checks);
-  console.log('\nDoctorTrack MongoDB Index Verification (.explain executionStats):\n');
+  console.log('\nDoctTrackAppoint MongoDB Index Verification (.explain executionStats):\n');
   console.table(rows);
 }
 

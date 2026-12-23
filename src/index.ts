@@ -9,7 +9,7 @@ async function bootstrap() {
 
     const app = createApp();
     const server = app.listen(env.PORT, () => {
-      console.log(`DoctorTrack API server running on http://localhost:${env.PORT}`);
+      console.log(`DoctTrackAppoint API server running on http://localhost:${env.PORT}`);
     });
 
     const shutdown = async (signal: string) => {
