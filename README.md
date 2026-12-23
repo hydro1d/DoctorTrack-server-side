@@ -168,8 +168,10 @@ npm run dev
 
 ## 14. Deployment Links
 
-- **Backend Repository:** `https://github.com/hydro1d/DoctorTrack-server-side` (Render Node Web Service: Build `npm install && npm run build`, Start `npm run start`)
-- **Frontend Repository:** `https://github.com/hydro1d/DoctorTrack-client-side` (Vercel Next.js App)
+- **Live Backend API (Render):** `https://doctortrack-server-side.onrender.com/` (Build: `npm install && npm run build`, Start: `npm run start`)
+- **Live Frontend (Vercel):** `https://doctor-track.vercel.app/`
+- **Backend Repository:** `https://github.com/hydro1d/DoctorTrack-server-side`
+- **Frontend Repository:** `https://github.com/hydro1d/DoctorTrack-client-side`
 
 ---
 
